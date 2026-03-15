@@ -5,7 +5,7 @@ from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
 from category_encoders import CatBoostEncoder
 from sklearn.preprocessing import StandardScaler, OneHotEncoder
-from catboost import CatBoostClassifier
+from sklearn.linear_model import LogisticRegression
 import yaml
 import os
 import joblib
@@ -22,32 +22,26 @@ def fit_model():
     data = pd.read_csv('data/initial_data.csv')
 
     # 3. Подготовка данных (РЕКОМЕНДАЦИЯ 1: Убираем утечку)
-    # Отделяем признаки от таргета и убираем ID
-    X = data.drop([target_col, index_col], axis=1)
-    y = data[target_col]
-
-    # Определяем типы колонок на основе X
-    cat_features = X.select_dtypes(include='object')
+    cat_features = data.select_dtypes(include='object')
     potential_binary_features = cat_features.nunique() == 2
 
-    binary_cat_cols = potential_binary_features[potential_binary_features].index.tolist()
-    other_cat_cols = potential_binary_features[~potential_binary_features].index.tolist()
-    num_features = X.select_dtypes(['float', 'int']).columns.tolist()
+    binary_cat_features = cat_features[potential_binary_features[potential_binary_features].index].columns
+    other_cat_features = cat_features[potential_binary_features[~potential_binary_features].index].columns
+    num_features = data.select_dtypes(['float']).columns
 
     preprocessor = ColumnTransformer(
         [
-            ('binary', OneHotEncoder(drop=params['one_hot_drop']), binary_cat_cols),
-            ('cat', CatBoostEncoder(return_df=False), other_cat_cols),
+            ('binary', OneHotEncoder(drop=params['one_hot_drop']), binary_cat_features),
+            ('cat', OneHotEncoder(), other_cat_features),
             ('num', StandardScaler(), num_features)
         ],
         remainder='drop',
         verbose_feature_names_out=False
     )
 
-    # Используем параметр из yaml (РЕКОМЕНДАЦИЯ 4)
-    model = CatBoostClassifier(
-        auto_class_weights=params['auto_class_weights'],
-        verbose=False
+    model = LogisticRegression(
+        C=params['C'],
+        penalty=params['penalty']
     )
 
     pipeline = Pipeline(
@@ -56,9 +50,7 @@ def fit_model():
             ('model', model)
         ]
     )
-    
-    # Обучаем только на признаках X
-    pipeline.fit(X, y) 
+    pipeline.fit(data, data['target']) 
 
     # 4. Сохранение
     os.makedirs('models', exist_ok=True)
